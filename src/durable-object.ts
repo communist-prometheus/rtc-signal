@@ -25,36 +25,23 @@ const ClientMsg = Schema.Union(
     target: Schema.String,
     candidate: Schema.String,
     sdpMid: Schema.NullOr(Schema.String),
-    sdpMLineIndex: Schema.NullOr(
-      Schema.Number
-    ),
+    sdpMLineIndex: Schema.NullOr(Schema.Number),
   })
 )
 
-const toJson = (v: unknown): string =>
-  JSON.stringify(v)
+const toJson = (v: unknown): string => JSON.stringify(v)
 
-export class RoomDurableObject
-  extends DurableObject
-{
-  private readonly peers = new Map<
-    string,
-    PeerState
-  >()
+export class RoomDurableObject extends DurableObject {
+  private readonly peers = new Map<string, PeerState>()
 
   private readonly roomId: string
 
-  constructor(
-    ctx: DurableObjectState,
-    env: Record<string, unknown>
-  ) {
+  constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
     super(ctx, env)
     this.roomId = ctx.id.toString()
   }
 
-  public async fetch(
-    request: Request
-  ): Promise<Response> {
+  public async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
 
     if (url.pathname === '/ws') {
@@ -96,12 +83,14 @@ export class RoomDurableObject
 
     this.cancelAlarm()
 
-    ws.send(toJson({
-      type: 'room-state',
-      roomId: this.roomId,
-      userId: peerId,
-      users: [...existingIds, peerId],
-    }))
+    ws.send(
+      toJson({
+        type: 'room-state',
+        roomId: this.roomId,
+        userId: peerId,
+        users: [...existingIds, peerId],
+      })
+    )
 
     this.broadcast(
       peerId,
@@ -116,28 +105,21 @@ export class RoomDurableObject
     ws: WebSocket,
     message: string | ArrayBuffer
   ): Promise<void> {
-    const raw =
-      typeof message === 'string'
-        ? message
-        : ''
+    const raw = typeof message === 'string' ? message : ''
 
-    const attachment =
-      ws.deserializeAttachment() ?? {}
-    const peerId =
-      (attachment as { peerId?: string })
-        .peerId ?? ''
+    const attachment = ws.deserializeAttachment() ?? {}
+    const peerId = (attachment as { peerId?: string }).peerId ?? ''
 
-    const parsed =
-      Schema.decodeUnknownEither(ClientMsg)(
-        this.tryParse(raw)
-      )
+    const parsed = Schema.decodeUnknownEither(ClientMsg)(this.tryParse(raw))
 
     if (parsed._tag === 'Left') {
-      ws.send(toJson({
-        type: 'error',
-        code: 'INVALID_MESSAGE',
-        message: 'Failed to parse',
-      }))
+      ws.send(
+        toJson({
+          type: 'error',
+          code: 'INVALID_MESSAGE',
+          message: 'Failed to parse',
+        })
+      )
       return
     }
 
@@ -151,14 +133,9 @@ export class RoomDurableObject
     target?.ws.send(enriched)
   }
 
-  public async webSocketClose(
-    ws: WebSocket
-  ): Promise<void> {
-    const attachment =
-      ws.deserializeAttachment() ?? {}
-    const peerId =
-      (attachment as { peerId?: string })
-        .peerId ?? ''
+  public async webSocketClose(ws: WebSocket): Promise<void> {
+    const attachment = ws.deserializeAttachment() ?? {}
+    const peerId = (attachment as { peerId?: string }).peerId ?? ''
 
     this.peers.delete(peerId)
 
@@ -177,9 +154,7 @@ export class RoomDurableObject
     }
   }
 
-  public async webSocketError(
-    ws: WebSocket
-  ): Promise<void> {
+  public async webSocketError(ws: WebSocket): Promise<void> {
     await this.webSocketClose(ws)
   }
 
@@ -189,10 +164,7 @@ export class RoomDurableObject
     }
   }
 
-  private broadcast(
-    senderId: string,
-    message: string
-  ): void {
+  private broadcast(senderId: string, message: string): void {
     this.peers.forEach(peer => {
       if (peer.id !== senderId) {
         peer.ws.send(message)
@@ -201,9 +173,7 @@ export class RoomDurableObject
   }
 
   private scheduleAlarm(): void {
-    this.ctx.storage.setAlarm(
-      Date.now() + DESTROY_TIMEOUT_MS
-    )
+    this.ctx.storage.setAlarm(Date.now() + DESTROY_TIMEOUT_MS)
   }
 
   private cancelAlarm(): void {

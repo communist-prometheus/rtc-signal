@@ -1,21 +1,10 @@
 import type { UpgradeWebSocket } from 'hono/ws'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import {
-  createRoom,
-  getRoom,
-  listPeerIds,
-  roomCount,
-} from './room.js'
-import {
-  handleClose,
-  handleMessage,
-  handleOpen,
-} from './handlers.js'
+import { createRoom, getRoom, listPeerIds, roomCount } from './room.js'
+import { handleClose, handleMessage, handleOpen } from './handlers.js'
 
-export const createApp = (
-  upgradeWebSocket: UpgradeWebSocket
-) => {
+export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
   const app = new Hono()
 
   app.use('/*', cors())
@@ -35,10 +24,7 @@ export const createApp = (
           handleOpen(roomId, peerId, ws)
         },
         onMessage: (event, ws) => {
-          const raw =
-            typeof event.data === 'string'
-              ? event.data
-              : ''
+          const raw = typeof event.data === 'string' ? event.data : ''
           handleMessage(roomId, peerId, raw, ws)
         },
         onClose: () => {
@@ -67,9 +53,7 @@ export const createApp = (
       : c.json({ error: 'Room not found' }, 404)
   })
 
-  app.get('/health', c =>
-    c.json({ status: 'ok', rooms: roomCount() })
-  )
+  app.get('/health', c => c.json({ status: 'ok', rooms: roomCount() }))
 
   return app
 }

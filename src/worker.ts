@@ -19,9 +19,7 @@ app.get('/ws/room/:roomId', async c => {
   const url = new URL(c.req.url)
   url.pathname = '/ws'
 
-  return stub.fetch(
-    new Request(url.toString(), c.req.raw)
-  )
+  return stub.fetch(new Request(url.toString(), c.req.raw))
 })
 
 app.post('/api/rooms', c => {
@@ -37,14 +35,10 @@ app.get('/api/rooms/:roomId', async c => {
   const url = new URL(c.req.url)
   url.pathname = '/state'
 
-  const resp = await stub.fetch(
-    new Request(url.toString())
-  )
+  const resp = await stub.fetch(new Request(url.toString()))
   return new Response(resp.body, resp)
 })
 
-app.get('/health', c =>
-  c.json({ status: 'ok' })
-)
+app.get('/health', c => c.json({ status: 'ok' }))
 
 export default app

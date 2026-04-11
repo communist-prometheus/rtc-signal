@@ -28,14 +28,9 @@ const IceMsg = Schema.Struct({
   sdpMLineIndex: Schema.NullOr(Schema.Number),
 })
 
-const ClientMsg = Schema.Union(
-  OfferMsg,
-  AnswerMsg,
-  IceMsg
-)
+const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg)
 
-const toJson = (value: unknown): string =>
-  JSON.stringify(value)
+const toJson = (value: unknown): string => JSON.stringify(value)
 
 export const handleOpen = (
   roomId: string,
@@ -50,12 +45,14 @@ export const handleOpen = (
     joinedAt: Date.now(),
   })
 
-  ws.send(toJson({
-    type: 'room-state',
-    roomId,
-    userId: peerId,
-    users: [...existingIds, peerId],
-  }))
+  ws.send(
+    toJson({
+      type: 'room-state',
+      roomId,
+      userId: peerId,
+      users: [...existingIds, peerId],
+    })
+  )
 
   broadcastToRoom(
     roomId,
@@ -70,16 +67,16 @@ export const handleMessage = (
   raw: string,
   ws: WSContext
 ): void => {
-  const parsed = Schema.decodeUnknownEither(
-    ClientMsg
-  )(tryParseJson(raw))
+  const parsed = Schema.decodeUnknownEither(ClientMsg)(tryParseJson(raw))
 
   if (parsed._tag === 'Left') {
-    ws.send(toJson({
-      type: 'error',
-      code: 'INVALID_MESSAGE',
-      message: 'Failed to parse message',
-    }))
+    ws.send(
+      toJson({
+        type: 'error',
+        code: 'INVALID_MESSAGE',
+        message: 'Failed to parse message',
+      })
+    )
     return
   }
 
@@ -91,14 +88,9 @@ export const handleMessage = (
   sendToPeer(roomId, msg.target, enriched)
 }
 
-export const handleClose = (
-  roomId: string,
-  peerId: string
-): void => {
+export const handleClose = (roomId: string, peerId: string): void => {
   const updated = removePeer(roomId, peerId)
-  const remaining = updated
-    ? [...updated.peers.keys()]
-    : []
+  const remaining = updated ? [...updated.peers.keys()] : []
 
   broadcastToRoom(
     roomId,
@@ -111,9 +103,7 @@ export const handleClose = (
   )
 }
 
-const tryParseJson = (
-  raw: string
-): unknown => {
+const tryParseJson = (raw: string): unknown => {
   try {
     return JSON.parse(raw)
   } catch {
