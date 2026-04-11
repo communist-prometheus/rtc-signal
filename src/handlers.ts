@@ -28,7 +28,14 @@ const IceMsg = Schema.Struct({
   sdpMLineIndex: Schema.NullOr(Schema.Number),
 })
 
-const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg)
+const ChatMsg = Schema.Struct({
+  type: Schema.Literal('chat'),
+  text: Schema.String,
+})
+
+const TargetedMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg)
+const BroadcastMsg = Schema.Union(ChatMsg)
+const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg, ChatMsg)
 
 const toJson = (value: unknown): string => JSON.stringify(value)
 
@@ -81,11 +88,13 @@ export const handleMessage = (
   }
 
   const msg = parsed.right
-  const enriched = toJson({
-    ...msg,
-    from: peerId,
-  })
-  sendToPeer(roomId, msg.target, enriched)
+  const enriched = toJson({ ...msg, from: peerId })
+
+  if ('target' in msg) {
+    sendToPeer(roomId, msg.target, enriched)
+  } else {
+    broadcastToRoom(roomId, peerId, enriched)
+  }
 }
 
 export const handleClose = (roomId: string, peerId: string): void => {
