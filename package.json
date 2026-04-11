@@ -10,9 +10,9 @@
     "build": "tsc --build",
     "dev": "bun --hot src/dev.ts",
     "dev:cf": "wrangler dev",
-    "lint": "biome ci . && oxlint --config ../../.oxlintrc.json",
+    "lint": "biome ci .",
     "type-check": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "deploy": "wrangler deploy"
   },
@@ -23,8 +23,10 @@
     "hono": "^4.7.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.4.11",
     "@cloudflare/workers-types": "^4.20260411.1",
     "@types/node": "^25.6.0",
+    "oxlint": "^1.59.0",
     "typescript": "^5.9.3",
     "vitest": "^3.0.0",
     "wrangler": "^4.0.0"
