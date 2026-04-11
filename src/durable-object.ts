@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { Schema } from 'effect'
 
 const DESTROY_TIMEOUT_MS = 300_000
+const PEER_ID_BYTES = 36
 
 const OfferMsg = Schema.Struct({
   type: Schema.Literal('offer'),
@@ -24,8 +25,17 @@ const ChatMsg = Schema.Struct({
   type: Schema.Literal('chat'),
   text: Schema.String,
 })
+const RelayReqMsg = Schema.Struct({
+  type: Schema.Literal('relay-request'),
+  target: Schema.String,
+})
+const RelayAcceptMsg = Schema.Struct({
+  type: Schema.Literal('relay-accept'),
+  target: Schema.String,
+})
 const ClientMsg = Schema.Union(
-  OfferMsg, AnswerMsg, IceMsg, ChatMsg
+  OfferMsg, AnswerMsg, IceMsg, ChatMsg,
+  RelayReqMsg, RelayAcceptMsg
 )
 
 const toJson = (v: unknown): string =>
@@ -33,10 +43,16 @@ const toJson = (v: unknown): string =>
 
 const getPeerId = (ws: WebSocket): string => {
   const a = ws.deserializeAttachment()
-  return (a as { peerId?: string })?.peerId ?? ''
+  return (
+    (a as { peerId?: string })?.peerId ?? ''
+  )
 }
 
-export class RoomDurableObject extends DurableObject {
+const textDecoder = new TextDecoder()
+
+export class RoomDurableObject
+  extends DurableObject
+{
   private readonly roomId: string
 
   constructor(
@@ -62,8 +78,9 @@ export class RoomDurableObject extends DurableObject {
     }
 
     if (url.pathname === '/state') {
-      const sockets = this.ctx.getWebSockets()
-      const users = sockets.map(getPeerId)
+      const users = this.ctx
+        .getWebSockets()
+        .map(getPeerId)
         .filter(Boolean)
       return Response.json({
         roomId: this.roomId,
@@ -82,54 +99,84 @@ export class RoomDurableObject extends DurableObject {
     this.ctx.acceptWebSocket(ws)
     ws.serializeAttachment({ peerId })
 
-    const existing = this.ctx.getWebSockets()
-    const existingIds = existing
+    const existingIds = this.ctx
+      .getWebSockets()
       .map(getPeerId)
       .filter(Boolean)
 
     this.ctx.storage.deleteAlarm()
 
-    ws.send(toJson({
-      type: 'room-state',
-      roomId: this.roomId,
-      userId: peerId,
-      users: [...existingIds, peerId],
-    }))
+    ws.send(
+      toJson({
+        type: 'room-state',
+        roomId: this.roomId,
+        userId: peerId,
+        users: [...existingIds, peerId],
+      })
+    )
 
-    this.broadcastExcept(peerId, toJson({
-      type: 'peer-joined',
-      userId: peerId,
-    }))
+    this.broadcastExcept(
+      peerId,
+      toJson({
+        type: 'peer-joined',
+        userId: peerId,
+      })
+    )
   }
 
   public async webSocketMessage(
     ws: WebSocket,
     message: string | ArrayBuffer
   ): Promise<void> {
-    const raw = typeof message === 'string'
-      ? message : ''
     const peerId = getPeerId(ws)
 
-    const parsed = Schema.decodeUnknownEither(
-      ClientMsg
-    )(this.tryParse(raw))
+    /* ── binary relay: [targetId:36][payload] ── */
+    if (message instanceof ArrayBuffer) {
+      if (message.byteLength <= PEER_ID_BYTES)
+        return
+      const targetId = textDecoder.decode(
+        new Uint8Array(
+          message,
+          0,
+          PEER_ID_BYTES
+        )
+      )
+      const payload = message.slice(
+        PEER_ID_BYTES
+      )
+      this.sendBinaryTo(
+        targetId,
+        peerId,
+        payload
+      )
+      return
+    }
+
+    /* ── JSON signaling ── */
+    const parsed =
+      Schema.decodeUnknownEither(ClientMsg)(
+        this.tryParse(message)
+      )
 
     if (parsed._tag === 'Left') {
-      ws.send(toJson({
-        type: 'error',
-        code: 'INVALID_MESSAGE',
-        message: 'Failed to parse',
-      }))
+      ws.send(
+        toJson({
+          type: 'error',
+          code: 'INVALID_MESSAGE',
+          message: 'Failed to parse',
+        })
+      )
       return
     }
 
     const msg = parsed.right
     const enriched = toJson({
-      ...msg, from: peerId,
+      ...msg,
+      from: peerId,
     })
 
     if ('target' in msg) {
-      this.sendTo(msg.target, enriched)
+      this.sendTextTo(msg.target, enriched)
     } else {
       this.broadcastExcept(peerId, enriched)
     }
@@ -139,15 +186,19 @@ export class RoomDurableObject extends DurableObject {
     ws: WebSocket
   ): Promise<void> {
     const peerId = getPeerId(ws)
-    const remaining = this.ctx.getWebSockets()
+    const remaining = this.ctx
+      .getWebSockets()
       .map(getPeerId)
       .filter(id => id !== peerId && id !== '')
 
-    this.broadcastExcept(peerId, toJson({
-      type: 'peer-left',
-      userId: peerId,
-      users: remaining,
-    }))
+    this.broadcastExcept(
+      peerId,
+      toJson({
+        type: 'peer-left',
+        userId: peerId,
+        users: remaining,
+      })
+    )
 
     if (remaining.length === 0) {
       this.ctx.storage.setAlarm(
@@ -163,37 +214,66 @@ export class RoomDurableObject extends DurableObject {
   }
 
   public async alarm(): Promise<void> {
-    const sockets = this.ctx.getWebSockets()
-    if (sockets.length === 0) {
-      // DO will be evicted
-    }
+    // empty room → DO evicted
   }
 
   private broadcastExcept(
     senderId: string,
     message: string
   ): void {
-    for (const ws of this.ctx.getWebSockets()) {
-      if (getPeerId(ws) !== senderId) {
-        ws.send(message)
+    for (const s of this.ctx.getWebSockets()) {
+      if (getPeerId(s) !== senderId) {
+        s.send(message)
       }
     }
   }
 
-  private sendTo(
+  private sendTextTo(
     targetId: string,
     message: string
   ): void {
-    for (const ws of this.ctx.getWebSockets()) {
-      if (getPeerId(ws) === targetId) {
-        ws.send(message)
+    for (const s of this.ctx.getWebSockets()) {
+      if (getPeerId(s) === targetId) {
+        s.send(message)
+        return
+      }
+    }
+  }
+
+  /**
+   * Relay binary media: prepend senderId
+   * so receiver knows the source.
+   * Wire format: [senderId:36][payload]
+   */
+  private sendBinaryTo(
+    targetId: string,
+    senderId: string,
+    payload: ArrayBuffer
+  ): void {
+    const header = new TextEncoder().encode(
+      senderId
+    )
+    const frame = new Uint8Array(
+      PEER_ID_BYTES + payload.byteLength
+    )
+    frame.set(header, 0)
+    frame.set(
+      new Uint8Array(payload),
+      PEER_ID_BYTES
+    )
+    for (const s of this.ctx.getWebSockets()) {
+      if (getPeerId(s) === targetId) {
+        s.send(frame.buffer)
         return
       }
     }
   }
 
   private tryParse(raw: string): unknown {
-    try { return JSON.parse(raw) }
-    catch { return {} }
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return {}
+    }
   }
 }
