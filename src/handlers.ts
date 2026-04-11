@@ -33,8 +33,6 @@ const ChatMsg = Schema.Struct({
   text: Schema.String,
 })
 
-const TargetedMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg)
-const BroadcastMsg = Schema.Union(ChatMsg)
 const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg, ChatMsg)
 
 const toJson = (value: unknown): string => JSON.stringify(value)
