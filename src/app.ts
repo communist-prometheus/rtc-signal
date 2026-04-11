@@ -1,8 +1,8 @@
-import type { UpgradeWebSocket } from 'hono/ws'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
-import { createRoom, getRoom, listPeerIds, roomCount } from './room.js'
+import type { UpgradeWebSocket } from 'hono/ws'
 import { handleClose, handleMessage, handleOpen } from './handlers.js'
+import { createRoom, getRoom, listPeerIds, roomCount } from './room.js'
 
 export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
   const app = new Hono()
