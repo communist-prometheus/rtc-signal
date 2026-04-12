@@ -49,6 +49,15 @@ const getPeerId = (ws: WebSocket): string => {
   )
 }
 
+const getPeerNickname = (
+  ws: WebSocket
+): string => {
+  const a = ws.deserializeAttachment()
+  return (
+    (a as { nickname?: string })?.nickname ?? ''
+  )
+}
+
 const textDecoder = new TextDecoder()
 
 export class RoomDurableObject
@@ -70,8 +79,47 @@ export class RoomDurableObject
     const url = new URL(request.url)
 
     if (url.pathname === '/ws') {
+      const nickname = (
+        url.searchParams.get('nickname') ?? ''
+      )
+        .trim()
+        .slice(0, 32)
+
+      if (!nickname) {
+        return new Response(
+          'Nickname required',
+          { status: 400 }
+        )
+      }
+
+      const existing = this.ctx
+        .getWebSockets()
+        .map(getPeerNickname)
+        .filter(Boolean)
+
+      if (
+        existing.some(
+          n =>
+            n.toLowerCase() ===
+            nickname.toLowerCase()
+        )
+      ) {
+        return new Response(
+          JSON.stringify({
+            error: 'NICKNAME_TAKEN',
+            nickname,
+          }),
+          {
+            status: 409,
+            headers: {
+              'content-type': 'application/json',
+            },
+          }
+        )
+      }
+
       const pair = new WebSocketPair()
-      this.handleSession(pair[1])
+      this.handleSession(pair[1], nickname)
       return new Response(null, {
         status: 101,
         webSocket: pair[0],
@@ -81,8 +129,11 @@ export class RoomDurableObject
     if (url.pathname === '/state') {
       const users = this.ctx
         .getWebSockets()
-        .map(getPeerId)
-        .filter(Boolean)
+        .map(s => ({
+          id: getPeerId(s),
+          nickname: getPeerNickname(s),
+        }))
+        .filter(u => u.id)
       return Response.json({
         roomId: this.roomId,
         users,
@@ -90,20 +141,40 @@ export class RoomDurableObject
       })
     }
 
+    if (url.pathname === '/check-nickname') {
+      const nick = (
+        url.searchParams.get('nickname') ?? ''
+      )
+        .trim()
+        .toLowerCase()
+      const taken = this.ctx
+        .getWebSockets()
+        .map(getPeerNickname)
+        .some(n => n.toLowerCase() === nick)
+      return Response.json({ taken })
+    }
+
     return new Response('Not found', {
       status: 404,
     })
   }
 
-  private handleSession(ws: WebSocket): void {
+  private handleSession(
+    ws: WebSocket,
+    nickname: string
+  ): void {
     const peerId = crypto.randomUUID()
     this.ctx.acceptWebSocket(ws)
-    ws.serializeAttachment({ peerId })
+    ws.serializeAttachment({ peerId, nickname })
 
-    const existingIds = this.ctx
+    const existing = this.ctx
       .getWebSockets()
-      .map(getPeerId)
-      .filter(Boolean)
+      .filter(s => s !== ws)
+      .map(s => ({
+        id: getPeerId(s),
+        nickname: getPeerNickname(s),
+      }))
+      .filter(p => p.id)
 
     this.ctx.storage.deleteAlarm()
 
@@ -112,7 +183,11 @@ export class RoomDurableObject
         type: 'room-state',
         roomId: this.roomId,
         userId: peerId,
-        users: [...existingIds, peerId],
+        nickname,
+        users: [
+          ...existing,
+          { id: peerId, nickname },
+        ],
       })
     )
 
@@ -121,6 +196,7 @@ export class RoomDurableObject
       toJson({
         type: 'peer-joined',
         userId: peerId,
+        nickname,
       })
     )
   }
@@ -183,16 +259,22 @@ export class RoomDurableObject
     ws: WebSocket
   ): Promise<void> {
     const peerId = getPeerId(ws)
+    const nickname = getPeerNickname(ws)
     const remaining = this.ctx
       .getWebSockets()
-      .map(getPeerId)
-      .filter(id => id !== peerId && id !== '')
+      .filter(s => s !== ws)
+      .map(s => ({
+        id: getPeerId(s),
+        nickname: getPeerNickname(s),
+      }))
+      .filter(u => u.id)
 
     this.broadcastExcept(
       peerId,
       toJson({
         type: 'peer-left',
         userId: peerId,
+        nickname,
         users: remaining,
       })
     )

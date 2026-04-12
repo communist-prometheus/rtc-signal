@@ -1,9 +1,9 @@
-import { Schema } from 'effect'
 import type { WSContext } from 'hono/ws'
+import { Schema } from 'effect'
 import {
   addPeer,
   broadcastToRoom,
-  listPeerIds,
+  listPeers,
   removePeer,
   sendToPeer,
 } from './room.js'
@@ -33,36 +33,49 @@ const ChatMsg = Schema.Struct({
   text: Schema.String,
 })
 
-const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg, ChatMsg)
+const ClientMsg = Schema.Union(
+  OfferMsg,
+  AnswerMsg,
+  IceMsg,
+  ChatMsg
+)
 
-const toJson = (value: unknown): string => JSON.stringify(value)
+const toJson = (value: unknown): string =>
+  JSON.stringify(value)
 
 export const handleOpen = (
   roomId: string,
   peerId: string,
+  nickname: string,
   ws: WSContext
 ): void => {
-  const existingIds = listPeerIds(roomId)
-
   addPeer(roomId, {
     id: peerId,
+    nickname,
     ws,
     joinedAt: Date.now(),
   })
+
+  const users = listPeers(roomId)
 
   ws.send(
     toJson({
       type: 'room-state',
       roomId,
       userId: peerId,
-      users: [...existingIds, peerId],
+      nickname,
+      users,
     })
   )
 
   broadcastToRoom(
     roomId,
     peerId,
-    toJson({ type: 'peer-joined', userId: peerId })
+    toJson({
+      type: 'peer-joined',
+      userId: peerId,
+      nickname,
+    })
   )
 }
 
@@ -72,7 +85,9 @@ export const handleMessage = (
   raw: string,
   ws: WSContext
 ): void => {
-  const parsed = Schema.decodeUnknownEither(ClientMsg)(tryParseJson(raw))
+  const parsed = Schema.decodeUnknownEither(
+    ClientMsg
+  )(tryParseJson(raw))
 
   if (parsed._tag === 'Left') {
     ws.send(
@@ -86,7 +101,10 @@ export const handleMessage = (
   }
 
   const msg = parsed.right
-  const enriched = toJson({ ...msg, from: peerId })
+  const enriched = toJson({
+    ...msg,
+    from: peerId,
+  })
 
   if ('target' in msg) {
     sendToPeer(roomId, msg.target, enriched)
@@ -95,9 +113,13 @@ export const handleMessage = (
   }
 }
 
-export const handleClose = (roomId: string, peerId: string): void => {
-  const updated = removePeer(roomId, peerId)
-  const remaining = updated ? [...updated.peers.keys()] : []
+export const handleClose = (
+  roomId: string,
+  peerId: string,
+  nickname: string
+): void => {
+  removePeer(roomId, peerId)
+  const remaining = listPeers(roomId)
 
   broadcastToRoom(
     roomId,
@@ -105,12 +127,15 @@ export const handleClose = (roomId: string, peerId: string): void => {
     toJson({
       type: 'peer-left',
       userId: peerId,
+      nickname,
       users: remaining,
     })
   )
 }
 
-const tryParseJson = (raw: string): unknown => {
+const tryParseJson = (
+  raw: string
+): unknown => {
   try {
     return JSON.parse(raw)
   } catch {

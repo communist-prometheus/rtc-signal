@@ -1,10 +1,22 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { UpgradeWebSocket } from 'hono/ws'
-import { handleClose, handleMessage, handleOpen } from './handlers.js'
-import { createRoom, getRoom, listPeerIds, roomCount } from './room.js'
+import {
+  handleClose,
+  handleMessage,
+  handleOpen,
+} from './handlers.js'
+import {
+  createRoom,
+  getRoom,
+  isNicknameTaken,
+  listPeers,
+  roomCount,
+} from './room.js'
 
-export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
+export const createApp = (
+  upgradeWebSocket: UpgradeWebSocket
+) => {
   const app = new Hono()
 
   app.use('/*', cors())
@@ -13,6 +25,9 @@ export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
     '/ws/room/:roomId',
     upgradeWebSocket(c => {
       const roomId = c.req.param('roomId') ?? ''
+      const nickname = (c.req.query('nickname') ?? '')
+        .trim()
+        .slice(0, 32)
       const peerId = crypto.randomUUID()
 
       if (!getRoom(roomId)) {
@@ -21,18 +36,35 @@ export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
 
       return {
         onOpen: (_event, ws) => {
-          handleOpen(roomId, peerId, ws)
+          handleOpen(roomId, peerId, nickname, ws)
         },
         onMessage: (event, ws) => {
-          const raw = typeof event.data === 'string' ? event.data : ''
+          const raw =
+            typeof event.data === 'string'
+              ? event.data
+              : ''
           handleMessage(roomId, peerId, raw, ws)
         },
         onClose: () => {
-          handleClose(roomId, peerId)
+          handleClose(roomId, peerId, nickname)
         },
       }
     })
   )
+
+  app.get('/api/check-nickname/:roomId', c => {
+    const roomId = c.req.param('roomId') ?? ''
+    const nickname = (c.req.query('nickname') ?? '').trim()
+    if (!nickname) {
+      return c.json({ error: 'nickname required' }, 400)
+    }
+    if (!getRoom(roomId)) {
+      createRoom(roomId)
+    }
+    return c.json({
+      taken: isNicknameTaken(roomId, nickname),
+    })
+  })
 
   app.post('/api/rooms', c => {
     const roomId = crypto.randomUUID()
@@ -47,13 +79,15 @@ export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
     return room
       ? c.json({
           roomId,
-          users: listPeerIds(roomId),
+          users: listPeers(roomId),
           createdAt: room.createdAt,
         })
       : c.json({ error: 'Room not found' }, 404)
   })
 
-  app.get('/health', c => c.json({ status: 'ok', rooms: roomCount() }))
+  app.get('/health', c =>
+    c.json({ status: 'ok', rooms: roomCount() })
+  )
 
   return app
 }

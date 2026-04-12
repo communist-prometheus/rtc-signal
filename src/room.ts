@@ -2,6 +2,7 @@ import type { WSContext } from 'hono/ws'
 
 export type Peer = {
   readonly id: string
+  readonly nickname: string
   readonly ws: WSContext
   readonly joinedAt: number
 }
@@ -10,14 +11,18 @@ export type Room = {
   readonly id: string
   readonly peers: ReadonlyMap<string, Peer>
   readonly createdAt: number
-  readonly destroyTimer: ReturnType<typeof setTimeout> | undefined
+  readonly destroyTimer:
+    | ReturnType<typeof setTimeout>
+    | undefined
 }
 
 const DESTROY_TIMEOUT_MS = 300_000
 
 const rooms = new Map<string, Room>()
 
-export const createRoom = (roomId: string): Room => {
+export const createRoom = (
+  roomId: string
+): Room => {
   const room: Room = {
     id: roomId,
     peers: new Map(),
@@ -28,9 +33,28 @@ export const createRoom = (roomId: string): Room => {
   return room
 }
 
-export const getRoom = (roomId: string): Room | undefined => rooms.get(roomId)
+export const getRoom = (
+  roomId: string
+): Room | undefined => rooms.get(roomId)
 
-export const addPeer = (roomId: string, peer: Peer): Room | undefined => {
+export const isNicknameTaken = (
+  roomId: string,
+  nickname: string
+): boolean => {
+  const room = rooms.get(roomId)
+  if (!room) return false
+  const lower = nickname.toLowerCase()
+  for (const peer of room.peers.values()) {
+    if (peer.nickname.toLowerCase() === lower)
+      return true
+  }
+  return false
+}
+
+export const addPeer = (
+  roomId: string,
+  peer: Peer
+): Room | undefined => {
   const room = rooms.get(roomId)
   if (!room) return undefined
 
@@ -62,12 +86,21 @@ export const removePeer = (
   return updated
 }
 
-export const listPeerIds = (roomId: string): readonly string[] => {
+export const listPeers = (
+  roomId: string
+): ReadonlyArray<{ id: string; nickname: string }> => {
   const room = rooms.get(roomId)
-  return room ? [...room.peers.keys()] : []
+  if (!room) return []
+  return [...room.peers.values()].map(p => ({
+    id: p.id,
+    nickname: p.nickname,
+  }))
 }
 
-export const getPeer = (roomId: string, peerId: string): Peer | undefined =>
+export const getPeer = (
+  roomId: string,
+  peerId: string
+): Peer | undefined =>
   rooms.get(roomId)?.peers.get(peerId)
 
 export const broadcastToRoom = (
@@ -96,13 +129,17 @@ export const sendToPeer = (
   return true
 }
 
-const clearDestroyTimer = (room: Room): void => {
+const clearDestroyTimer = (
+  room: Room
+): void => {
   if (room.destroyTimer) {
     clearTimeout(room.destroyTimer)
   }
 }
 
-const scheduleDestroy = (roomId: string): void => {
+const scheduleDestroy = (
+  roomId: string
+): void => {
   const room = rooms.get(roomId)
   if (!room) return
 
@@ -119,4 +156,5 @@ const scheduleDestroy = (roomId: string): void => {
   })
 }
 
-export const roomCount = (): number => rooms.size
+export const roomCount = (): number =>
+  rooms.size
