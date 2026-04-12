@@ -1,12 +1,18 @@
-import type { WSContext } from 'hono/ws'
 import { Schema } from 'effect'
+import type { WSContext } from 'hono/ws'
 import {
   addPeer,
   broadcastToRoom,
   listPeers,
   removePeer,
+  sendBinaryToPeer,
   sendToPeer,
 } from './room.js'
+
+const PEER_ID_BYTES = 36
+const TYPE_BYTES = 1
+const textDecoder = new TextDecoder()
+const textEncoder = new TextEncoder()
 
 const OfferMsg = Schema.Struct({
   type: Schema.Literal('offer'),
@@ -33,15 +39,9 @@ const ChatMsg = Schema.Struct({
   text: Schema.String,
 })
 
-const ClientMsg = Schema.Union(
-  OfferMsg,
-  AnswerMsg,
-  IceMsg,
-  ChatMsg
-)
+const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg, ChatMsg)
 
-const toJson = (value: unknown): string =>
-  JSON.stringify(value)
+const toJson = (value: unknown): string => JSON.stringify(value)
 
 export const handleOpen = (
   roomId: string,
@@ -85,9 +85,7 @@ export const handleMessage = (
   raw: string,
   ws: WSContext
 ): void => {
-  const parsed = Schema.decodeUnknownEither(
-    ClientMsg
-  )(tryParseJson(raw))
+  const parsed = Schema.decodeUnknownEither(ClientMsg)(tryParseJson(raw))
 
   if (parsed._tag === 'Left') {
     ws.send(
@@ -113,6 +111,29 @@ export const handleMessage = (
   }
 }
 
+export const handleBinary = (
+  roomId: string,
+  senderId: string,
+  message: ArrayBuffer
+): void => {
+  const minSize = PEER_ID_BYTES + TYPE_BYTES
+  if (message.byteLength <= minSize) return
+
+  const targetId = textDecoder.decode(
+    new Uint8Array(message, 0, PEER_ID_BYTES)
+  )
+  const typeAndPayload = message.slice(PEER_ID_BYTES)
+
+  const frameBuffer = new ArrayBuffer(
+    PEER_ID_BYTES + typeAndPayload.byteLength
+  )
+  const frame = new Uint8Array(frameBuffer)
+  frame.set(textEncoder.encode(senderId), 0)
+  frame.set(new Uint8Array(typeAndPayload), PEER_ID_BYTES)
+
+  sendBinaryToPeer(roomId, targetId, frameBuffer)
+}
+
 export const handleClose = (
   roomId: string,
   peerId: string,
@@ -133,9 +154,7 @@ export const handleClose = (
   )
 }
 
-const tryParseJson = (
-  raw: string
-): unknown => {
+const tryParseJson = (raw: string): unknown => {
   try {
     return JSON.parse(raw)
   } catch {

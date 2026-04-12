@@ -11,18 +11,14 @@ export type Room = {
   readonly id: string
   readonly peers: ReadonlyMap<string, Peer>
   readonly createdAt: number
-  readonly destroyTimer:
-    | ReturnType<typeof setTimeout>
-    | undefined
+  readonly destroyTimer: ReturnType<typeof setTimeout> | undefined
 }
 
 const DESTROY_TIMEOUT_MS = 300_000
 
 const rooms = new Map<string, Room>()
 
-export const createRoom = (
-  roomId: string
-): Room => {
+export const createRoom = (roomId: string): Room => {
   const room: Room = {
     id: roomId,
     peers: new Map(),
@@ -33,9 +29,7 @@ export const createRoom = (
   return room
 }
 
-export const getRoom = (
-  roomId: string
-): Room | undefined => rooms.get(roomId)
+export const getRoom = (roomId: string): Room | undefined => rooms.get(roomId)
 
 export const isNicknameTaken = (
   roomId: string,
@@ -45,16 +39,12 @@ export const isNicknameTaken = (
   if (!room) return false
   const lower = nickname.toLowerCase()
   for (const peer of room.peers.values()) {
-    if (peer.nickname.toLowerCase() === lower)
-      return true
+    if (peer.nickname.toLowerCase() === lower) return true
   }
   return false
 }
 
-export const addPeer = (
-  roomId: string,
-  peer: Peer
-): Room | undefined => {
+export const addPeer = (roomId: string, peer: Peer): Room | undefined => {
   const room = rooms.get(roomId)
   if (!room) return undefined
 
@@ -97,10 +87,7 @@ export const listPeers = (
   }))
 }
 
-export const getPeer = (
-  roomId: string,
-  peerId: string
-): Peer | undefined =>
+export const getPeer = (roomId: string, peerId: string): Peer | undefined =>
   rooms.get(roomId)?.peers.get(peerId)
 
 export const broadcastToRoom = (
@@ -129,17 +116,24 @@ export const sendToPeer = (
   return true
 }
 
-const clearDestroyTimer = (
-  room: Room
-): void => {
+export const sendBinaryToPeer = (
+  roomId: string,
+  targetId: string,
+  payload: ArrayBuffer
+): boolean => {
+  const peer = getPeer(roomId, targetId)
+  if (!peer) return false
+  peer.ws.send(payload)
+  return true
+}
+
+const clearDestroyTimer = (room: Room): void => {
   if (room.destroyTimer) {
     clearTimeout(room.destroyTimer)
   }
 }
 
-const scheduleDestroy = (
-  roomId: string
-): void => {
+const scheduleDestroy = (roomId: string): void => {
   const room = rooms.get(roomId)
   if (!room) return
 
@@ -156,5 +150,4 @@ const scheduleDestroy = (
   })
 }
 
-export const roomCount = (): number =>
-  rooms.size
+export const roomCount = (): number => rooms.size

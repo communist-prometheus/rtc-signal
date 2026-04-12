@@ -3,16 +3,16 @@ import { createNodeWebSocket } from '@hono/node-ws'
 import { Hono } from 'hono'
 import { createApp } from './app.js'
 
-const _app = new Hono()
+const rootApp = new Hono()
 const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
-  app: _app,
+  app: rootApp,
 })
 
-const app = createApp(upgradeWebSocket)
+rootApp.route('/', createApp(upgradeWebSocket))
 
 const port = Number(process.env.PORT ?? '8787')
 
-const server = serve({ fetch: app.fetch, port }, info => {
+const server = serve({ fetch: rootApp.fetch, port }, info => {
   console.log(`[rtc-signal] listening on :${info.port}`)
 })
 

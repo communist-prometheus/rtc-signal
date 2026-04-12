@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import type { UpgradeWebSocket } from 'hono/ws'
 import {
+  handleBinary,
   handleClose,
   handleMessage,
   handleOpen,
@@ -14,9 +15,19 @@ import {
   roomCount,
 } from './room.js'
 
-export const createApp = (
-  upgradeWebSocket: UpgradeWebSocket
-) => {
+const toArrayBuffer = (data: unknown): ArrayBuffer | undefined => {
+  if (data instanceof ArrayBuffer) return data
+  if (ArrayBuffer.isView(data)) {
+    const copy = new ArrayBuffer(data.byteLength)
+    new Uint8Array(copy).set(
+      new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+    )
+    return copy
+  }
+  return undefined
+}
+
+export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
   const app = new Hono()
 
   app.use('/*', cors())
@@ -25,9 +36,7 @@ export const createApp = (
     '/ws/room/:roomId',
     upgradeWebSocket(c => {
       const roomId = c.req.param('roomId') ?? ''
-      const nickname = (c.req.query('nickname') ?? '')
-        .trim()
-        .slice(0, 32)
+      const nickname = (c.req.query('nickname') ?? '').trim().slice(0, 32)
       const peerId = crypto.randomUUID()
 
       if (!getRoom(roomId)) {
@@ -39,11 +48,12 @@ export const createApp = (
           handleOpen(roomId, peerId, nickname, ws)
         },
         onMessage: (event, ws) => {
-          const raw =
-            typeof event.data === 'string'
-              ? event.data
-              : ''
-          handleMessage(roomId, peerId, raw, ws)
+          if (typeof event.data === 'string') {
+            handleMessage(roomId, peerId, event.data, ws)
+            return
+          }
+          const buf = toArrayBuffer(event.data)
+          if (buf) handleBinary(roomId, peerId, buf)
         },
         onClose: () => {
           handleClose(roomId, peerId, nickname)
@@ -85,9 +95,7 @@ export const createApp = (
       : c.json({ error: 'Room not found' }, 404)
   })
 
-  app.get('/health', c =>
-    c.json({ status: 'ok', rooms: roomCount() })
-  )
+  app.get('/health', c => c.json({ status: 'ok', rooms: roomCount() }))
 
   return app
 }
