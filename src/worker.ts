@@ -22,9 +22,7 @@ app.get('/ws/room/:roomId', async c => {
   doUrl.pathname = '/ws'
   doUrl.searchParams.set('nickname', nickname)
 
-  return stub.fetch(
-    new Request(doUrl.toString(), c.req.raw)
-  )
+  return stub.fetch(new Request(doUrl.toString(), c.req.raw))
 })
 
 app.get('/api/check-nickname/:roomId', async c => {
@@ -37,9 +35,7 @@ app.get('/api/check-nickname/:roomId', async c => {
   doUrl.pathname = '/check-nickname'
   doUrl.searchParams.set('nickname', nickname)
 
-  const resp = await stub.fetch(
-    new Request(doUrl.toString())
-  )
+  const resp = await stub.fetch(new Request(doUrl.toString()))
   return new Response(resp.body, resp)
 })
 
@@ -56,9 +52,7 @@ app.get('/api/rooms/:roomId', async c => {
   const url = new URL(c.req.url)
   url.pathname = '/state'
 
-  const resp = await stub.fetch(
-    new Request(url.toString())
-  )
+  const resp = await stub.fetch(new Request(url.toString()))
   return new Response(resp.body, resp)
 })
 

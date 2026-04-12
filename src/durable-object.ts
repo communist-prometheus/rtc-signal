@@ -35,61 +35,46 @@ const RelayAcceptMsg = Schema.Struct({
   target: Schema.String,
 })
 const ClientMsg = Schema.Union(
-  OfferMsg, AnswerMsg, IceMsg, ChatMsg,
-  RelayReqMsg, RelayAcceptMsg
+  OfferMsg,
+  AnswerMsg,
+  IceMsg,
+  ChatMsg,
+  RelayReqMsg,
+  RelayAcceptMsg
 )
 
-const toJson = (v: unknown): string =>
-  JSON.stringify(v)
+const toJson = (v: unknown): string => JSON.stringify(v)
 
 const getPeerId = (ws: WebSocket): string => {
   const a = ws.deserializeAttachment()
-  return (
-    (a as { peerId?: string })?.peerId ?? ''
-  )
+  return (a as { peerId?: string })?.peerId ?? ''
 }
 
-const getPeerNickname = (
-  ws: WebSocket
-): string => {
+const getPeerNickname = (ws: WebSocket): string => {
   const a = ws.deserializeAttachment()
-  return (
-    (a as { nickname?: string })?.nickname ?? ''
-  )
+  return (a as { nickname?: string })?.nickname ?? ''
 }
 
 const textDecoder = new TextDecoder()
 
-export class RoomDurableObject
-  extends DurableObject
-{
+export class RoomDurableObject extends DurableObject {
   private readonly roomId: string
 
-  constructor(
-    ctx: DurableObjectState,
-    env: Record<string, unknown>
-  ) {
+  constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
     super(ctx, env)
     this.roomId = ctx.id.toString()
   }
 
-  public async fetch(
-    request: Request
-  ): Promise<Response> {
+  public async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url)
 
     if (url.pathname === '/ws') {
-      const nickname = (
-        url.searchParams.get('nickname') ?? ''
-      )
+      const nickname = (url.searchParams.get('nickname') ?? '')
         .trim()
         .slice(0, 32)
 
       if (!nickname) {
-        return new Response(
-          'Nickname required',
-          { status: 400 }
-        )
+        return new Response('Nickname required', { status: 400 })
       }
 
       const existing = this.ctx
@@ -97,13 +82,7 @@ export class RoomDurableObject
         .map(getPeerNickname)
         .filter(Boolean)
 
-      if (
-        existing.some(
-          n =>
-            n.toLowerCase() ===
-            nickname.toLowerCase()
-        )
-      ) {
+      if (existing.some(n => n.toLowerCase() === nickname.toLowerCase())) {
         return new Response(
           JSON.stringify({
             error: 'NICKNAME_TAKEN',
@@ -142,9 +121,7 @@ export class RoomDurableObject
     }
 
     if (url.pathname === '/check-nickname') {
-      const nick = (
-        url.searchParams.get('nickname') ?? ''
-      )
+      const nick = (url.searchParams.get('nickname') ?? '')
         .trim()
         .toLowerCase()
       const taken = this.ctx
@@ -159,10 +136,7 @@ export class RoomDurableObject
     })
   }
 
-  private handleSession(
-    ws: WebSocket,
-    nickname: string
-  ): void {
+  private handleSession(ws: WebSocket, nickname: string): void {
     const peerId = crypto.randomUUID()
     this.ctx.acceptWebSocket(ws)
     ws.serializeAttachment({ peerId, nickname })
@@ -184,10 +158,7 @@ export class RoomDurableObject
         roomId: this.roomId,
         userId: peerId,
         nickname,
-        users: [
-          ...existing,
-          { id: peerId, nickname },
-        ],
+        users: [...existing, { id: peerId, nickname }],
       })
     )
 
@@ -214,22 +185,15 @@ export class RoomDurableObject
       const targetId = textDecoder.decode(
         new Uint8Array(message, 0, PEER_ID_BYTES)
       )
-      const typeAndPayload = message.slice(
-        PEER_ID_BYTES
-      )
-      this.sendBinaryTo(
-        targetId,
-        peerId,
-        typeAndPayload
-      )
+      const typeAndPayload = message.slice(PEER_ID_BYTES)
+      this.sendBinaryTo(targetId, peerId, typeAndPayload)
       return
     }
 
     /* ── JSON signaling ── */
-    const parsed =
-      Schema.decodeUnknownEither(ClientMsg)(
-        this.tryParse(message)
-      )
+    const parsed = Schema.decodeUnknownEither(ClientMsg)(
+      this.tryParse(message)
+    )
 
     if (parsed._tag === 'Left') {
       ws.send(
@@ -255,9 +219,7 @@ export class RoomDurableObject
     }
   }
 
-  public async webSocketClose(
-    ws: WebSocket
-  ): Promise<void> {
+  public async webSocketClose(ws: WebSocket): Promise<void> {
     const peerId = getPeerId(ws)
     const nickname = getPeerNickname(ws)
     const remaining = this.ctx
@@ -280,15 +242,11 @@ export class RoomDurableObject
     )
 
     if (remaining.length === 0) {
-      this.ctx.storage.setAlarm(
-        Date.now() + DESTROY_TIMEOUT_MS
-      )
+      this.ctx.storage.setAlarm(Date.now() + DESTROY_TIMEOUT_MS)
     }
   }
 
-  public async webSocketError(
-    ws: WebSocket
-  ): Promise<void> {
+  public async webSocketError(ws: WebSocket): Promise<void> {
     await this.webSocketClose(ws)
   }
 
@@ -296,10 +254,7 @@ export class RoomDurableObject
     // empty room → DO evicted
   }
 
-  private broadcastExcept(
-    senderId: string,
-    message: string
-  ): void {
+  private broadcastExcept(senderId: string, message: string): void {
     for (const s of this.ctx.getWebSockets()) {
       if (getPeerId(s) !== senderId) {
         s.send(message)
@@ -307,10 +262,7 @@ export class RoomDurableObject
     }
   }
 
-  private sendTextTo(
-    targetId: string,
-    message: string
-  ): void {
+  private sendTextTo(targetId: string, message: string): void {
     for (const s of this.ctx.getWebSockets()) {
       if (getPeerId(s) === targetId) {
         s.send(message)
@@ -329,17 +281,10 @@ export class RoomDurableObject
     senderId: string,
     payload: ArrayBuffer
   ): void {
-    const header = new TextEncoder().encode(
-      senderId
-    )
-    const frame = new Uint8Array(
-      PEER_ID_BYTES + payload.byteLength
-    )
+    const header = new TextEncoder().encode(senderId)
+    const frame = new Uint8Array(PEER_ID_BYTES + payload.byteLength)
     frame.set(header, 0)
-    frame.set(
-      new Uint8Array(payload),
-      PEER_ID_BYTES
-    )
+    frame.set(new Uint8Array(payload), PEER_ID_BYTES)
     for (const s of this.ctx.getWebSockets()) {
       if (getPeerId(s) === targetId) {
         s.send(frame.buffer)
