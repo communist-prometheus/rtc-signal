@@ -56,7 +56,7 @@ export const createApp = (upgradeWebSocket: UpgradeWebSocket) => {
           if (buf) handleBinary(roomId, peerId, buf)
         },
         onClose: () => {
-          handleClose(roomId, peerId, nickname)
+          handleClose(roomId, peerId)
         },
       }
     })

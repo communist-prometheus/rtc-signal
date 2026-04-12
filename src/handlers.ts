@@ -3,8 +3,11 @@ import type { WSContext } from 'hono/ws'
 import {
   addPeer,
   broadcastToRoom,
+  getPeer,
+  isNicknameTaken,
   listPeers,
   removePeer,
+  renamePeer,
   sendBinaryToPeer,
   sendToPeer,
 } from './room.js'
@@ -39,7 +42,24 @@ const ChatMsg = Schema.Struct({
   text: Schema.String,
 })
 
-const ClientMsg = Schema.Union(OfferMsg, AnswerMsg, IceMsg, ChatMsg)
+const PingMsg = Schema.Struct({
+  type: Schema.Literal('ping'),
+  t: Schema.Number,
+})
+
+const RenameMsg = Schema.Struct({
+  type: Schema.Literal('rename'),
+  nickname: Schema.String,
+})
+
+const ClientMsg = Schema.Union(
+  OfferMsg,
+  AnswerMsg,
+  IceMsg,
+  ChatMsg,
+  PingMsg,
+  RenameMsg
+)
 
 const toJson = (value: unknown): string => JSON.stringify(value)
 
@@ -99,6 +119,54 @@ export const handleMessage = (
   }
 
   const msg = parsed.right
+
+  /* Heartbeat: echo pong back to the sender only. */
+  if (msg.type === 'ping') {
+    ws.send(toJson({ type: 'pong', t: msg.t }))
+    return
+  }
+
+  /* Rename: validate uniqueness, update room state, broadcast. */
+  if (msg.type === 'rename') {
+    const newNick = msg.nickname.trim().slice(0, 32)
+    if (!newNick) {
+      ws.send(
+        toJson({
+          type: 'rename-error',
+          code: 'NICKNAME_EMPTY',
+        })
+      )
+      return
+    }
+    const current = getPeer(roomId, peerId)
+    const oldNick = current?.nickname ?? ''
+    if (oldNick.toLowerCase() !== newNick.toLowerCase()) {
+      if (isNicknameTaken(roomId, newNick)) {
+        ws.send(
+          toJson({
+            type: 'rename-error',
+            code: 'NICKNAME_TAKEN',
+            nickname: newNick,
+          })
+        )
+        return
+      }
+    }
+    renamePeer(roomId, peerId, newNick)
+    ws.send(toJson({ type: 'rename-ok', nickname: newNick }))
+    broadcastToRoom(
+      roomId,
+      peerId,
+      toJson({
+        type: 'peer-renamed',
+        userId: peerId,
+        oldNickname: oldNick,
+        nickname: newNick,
+      })
+    )
+    return
+  }
+
   const enriched = toJson({
     ...msg,
     from: peerId,
@@ -134,11 +202,11 @@ export const handleBinary = (
   sendBinaryToPeer(roomId, targetId, frameBuffer)
 }
 
-export const handleClose = (
-  roomId: string,
-  peerId: string,
-  nickname: string
-): void => {
+export const handleClose = (roomId: string, peerId: string): void => {
+  /* Read current nickname from room state so post-rename disconnects
+     broadcast the correct label, not the stale join-time value. */
+  const current = getPeer(roomId, peerId)
+  const nickname = current?.nickname ?? ''
   removePeer(roomId, peerId)
   const remaining = listPeers(roomId)
 

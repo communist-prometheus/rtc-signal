@@ -34,13 +34,23 @@ const RelayAcceptMsg = Schema.Struct({
   type: Schema.Literal('relay-accept'),
   target: Schema.String,
 })
+const PingMsg = Schema.Struct({
+  type: Schema.Literal('ping'),
+  t: Schema.Number,
+})
+const RenameMsg = Schema.Struct({
+  type: Schema.Literal('rename'),
+  nickname: Schema.String,
+})
 const ClientMsg = Schema.Union(
   OfferMsg,
   AnswerMsg,
   IceMsg,
   ChatMsg,
   RelayReqMsg,
-  RelayAcceptMsg
+  RelayAcceptMsg,
+  PingMsg,
+  RenameMsg
 )
 
 const toJson = (v: unknown): string => JSON.stringify(v)
@@ -207,6 +217,60 @@ export class RoomDurableObject extends DurableObject {
     }
 
     const msg = parsed.right
+
+    /* Heartbeat: echo pong back to the sender only. */
+    if (msg.type === 'ping') {
+      ws.send(toJson({ type: 'pong', t: msg.t }))
+      return
+    }
+
+    /* Rename: validate uniqueness, update attachment, broadcast. */
+    if (msg.type === 'rename') {
+      const newNick = msg.nickname.trim().slice(0, 32)
+      if (!newNick) {
+        ws.send(
+          toJson({
+            type: 'rename-error',
+            code: 'NICKNAME_EMPTY',
+          })
+        )
+        return
+      }
+      const taken = this.ctx
+        .getWebSockets()
+        .filter(s => s !== ws)
+        .map(getPeerNickname)
+        .some(n => n.toLowerCase() === newNick.toLowerCase())
+      if (taken) {
+        ws.send(
+          toJson({
+            type: 'rename-error',
+            code: 'NICKNAME_TAKEN',
+            nickname: newNick,
+          })
+        )
+        return
+      }
+      const oldNick = getPeerNickname(ws)
+      ws.serializeAttachment({ peerId, nickname: newNick })
+      ws.send(
+        toJson({
+          type: 'rename-ok',
+          nickname: newNick,
+        })
+      )
+      this.broadcastExcept(
+        peerId,
+        toJson({
+          type: 'peer-renamed',
+          userId: peerId,
+          oldNickname: oldNick,
+          nickname: newNick,
+        })
+      )
+      return
+    }
+
     const enriched = toJson({
       ...msg,
       from: peerId,

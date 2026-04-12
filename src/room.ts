@@ -57,6 +57,22 @@ export const addPeer = (roomId: string, peer: Peer): Room | undefined => {
   return updated
 }
 
+export const renamePeer = (
+  roomId: string,
+  peerId: string,
+  nickname: string
+): Room | undefined => {
+  const room = rooms.get(roomId)
+  if (!room) return undefined
+  const current = room.peers.get(peerId)
+  if (!current) return undefined
+  const peers = new Map(room.peers)
+  peers.set(peerId, { ...current, nickname })
+  const updated = { ...room, peers }
+  rooms.set(roomId, updated)
+  return updated
+}
+
 export const removePeer = (
   roomId: string,
   peerId: string
