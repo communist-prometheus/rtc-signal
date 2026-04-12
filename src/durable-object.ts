@@ -3,6 +3,7 @@ import { Schema } from 'effect'
 
 const DESTROY_TIMEOUT_MS = 300_000
 const PEER_ID_BYTES = 36
+const TYPE_BYTES = 1
 
 const OfferMsg = Schema.Struct({
   type: Schema.Literal('offer'),
@@ -130,24 +131,20 @@ export class RoomDurableObject
   ): Promise<void> {
     const peerId = getPeerId(ws)
 
-    /* ── binary relay: [targetId:36][payload] ── */
+    /* ── binary relay: [targetId:36][type:1][payload] ── */
     if (message instanceof ArrayBuffer) {
-      if (message.byteLength <= PEER_ID_BYTES)
-        return
+      const minSize = PEER_ID_BYTES + TYPE_BYTES
+      if (message.byteLength <= minSize) return
       const targetId = textDecoder.decode(
-        new Uint8Array(
-          message,
-          0,
-          PEER_ID_BYTES
-        )
+        new Uint8Array(message, 0, PEER_ID_BYTES)
       )
-      const payload = message.slice(
+      const typeAndPayload = message.slice(
         PEER_ID_BYTES
       )
       this.sendBinaryTo(
         targetId,
         peerId,
-        payload
+        typeAndPayload
       )
       return
     }
