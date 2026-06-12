@@ -17,29 +17,45 @@ const TYPE_BYTES = 1
 const textDecoder = new TextDecoder()
 const textEncoder = new TextEncoder()
 
+/* Dev-server twin of the caps in durable-object.ts — keep in sync. */
+const MAX_PEERS = 16
+const MAX_SDP_LENGTH = 65_536
+const MAX_CANDIDATE_LENGTH = 2_048
+const MAX_CHAT_LENGTH = 4_096
+const MAX_NICKNAME_LENGTH = 64
+
+const BoundedSdp = Schema.String.pipe(Schema.maxLength(MAX_SDP_LENGTH))
+const BoundedCandidate = Schema.String.pipe(
+  Schema.maxLength(MAX_CANDIDATE_LENGTH)
+)
+const BoundedChat = Schema.String.pipe(Schema.maxLength(MAX_CHAT_LENGTH))
+const BoundedNickname = Schema.String.pipe(
+  Schema.maxLength(MAX_NICKNAME_LENGTH)
+)
+
 const OfferMsg = Schema.Struct({
   type: Schema.Literal('offer'),
   target: Schema.String,
-  sdp: Schema.String,
+  sdp: BoundedSdp,
 })
 
 const AnswerMsg = Schema.Struct({
   type: Schema.Literal('answer'),
   target: Schema.String,
-  sdp: Schema.String,
+  sdp: BoundedSdp,
 })
 
 const IceMsg = Schema.Struct({
   type: Schema.Literal('ice-candidate'),
   target: Schema.String,
-  candidate: Schema.String,
+  candidate: BoundedCandidate,
   sdpMid: Schema.NullOr(Schema.String),
   sdpMLineIndex: Schema.NullOr(Schema.Number),
 })
 
 const ChatMsg = Schema.Struct({
   type: Schema.Literal('chat'),
-  text: Schema.String,
+  text: BoundedChat,
 })
 
 const PingMsg = Schema.Struct({
@@ -49,7 +65,7 @@ const PingMsg = Schema.Struct({
 
 const RenameMsg = Schema.Struct({
   type: Schema.Literal('rename'),
-  nickname: Schema.String,
+  nickname: BoundedNickname,
 })
 
 const ClientMsg = Schema.Union(
@@ -69,6 +85,12 @@ export const handleOpen = (
   nickname: string,
   ws: WSContext
 ): void => {
+  if (listPeers(roomId).length >= MAX_PEERS) {
+    ws.send(toJson({ type: 'error', code: 'ROOM_FULL', max: MAX_PEERS }))
+    ws.close(1008, 'ROOM_FULL')
+    return
+  }
+
   addPeer(roomId, {
     id: peerId,
     nickname,
