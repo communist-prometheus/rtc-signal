@@ -4,27 +4,42 @@ import { Schema } from 'effect'
 const DESTROY_TIMEOUT_MS = 300_000
 const PEER_ID_BYTES = 36
 const TYPE_BYTES = 1
+/* Abuse caps: a room is a small-group call, not a broadcast tower. */
+const MAX_PEERS = 16
+const MAX_SDP_LENGTH = 65_536
+const MAX_CANDIDATE_LENGTH = 2_048
+const MAX_CHAT_LENGTH = 4_096
+const MAX_NICKNAME_LENGTH = 64
+
+const BoundedSdp = Schema.String.pipe(Schema.maxLength(MAX_SDP_LENGTH))
+const BoundedCandidate = Schema.String.pipe(
+  Schema.maxLength(MAX_CANDIDATE_LENGTH)
+)
+const BoundedChat = Schema.String.pipe(Schema.maxLength(MAX_CHAT_LENGTH))
+const BoundedNickname = Schema.String.pipe(
+  Schema.maxLength(MAX_NICKNAME_LENGTH)
+)
 
 const OfferMsg = Schema.Struct({
   type: Schema.Literal('offer'),
   target: Schema.String,
-  sdp: Schema.String,
+  sdp: BoundedSdp,
 })
 const AnswerMsg = Schema.Struct({
   type: Schema.Literal('answer'),
   target: Schema.String,
-  sdp: Schema.String,
+  sdp: BoundedSdp,
 })
 const IceMsg = Schema.Struct({
   type: Schema.Literal('ice-candidate'),
   target: Schema.String,
-  candidate: Schema.String,
+  candidate: BoundedCandidate,
   sdpMid: Schema.NullOr(Schema.String),
   sdpMLineIndex: Schema.NullOr(Schema.Number),
 })
 const ChatMsg = Schema.Struct({
   type: Schema.Literal('chat'),
-  text: Schema.String,
+  text: BoundedChat,
 })
 const RelayReqMsg = Schema.Struct({
   type: Schema.Literal('relay-request'),
@@ -40,7 +55,7 @@ const PingMsg = Schema.Struct({
 })
 const RenameMsg = Schema.Struct({
   type: Schema.Literal('rename'),
-  nickname: Schema.String,
+  nickname: BoundedNickname,
 })
 const ClientMsg = Schema.Union(
   OfferMsg,
@@ -103,6 +118,16 @@ export class RoomDurableObject extends DurableObject {
             headers: {
               'content-type': 'application/json',
             },
+          }
+        )
+      }
+
+      if (this.ctx.getWebSockets().length >= MAX_PEERS) {
+        return new Response(
+          JSON.stringify({ error: 'ROOM_FULL', max: MAX_PEERS }),
+          {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
           }
         )
       }
